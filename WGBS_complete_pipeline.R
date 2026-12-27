@@ -11,16 +11,18 @@
 #   STEP 6:  Annotate DMRs with all features (annotatePeakInBatch + BioMart)
 #   STEP 7:  Gene symbol propagation for enhancer/CTCF
 #   STEP 8:  Coordinate shift output CSV (for downstream IGV / figure use)
-#   STEP 9:  Overview figures (stacked bar, pie chart, Tox analysis)
-#   STEP 10: Supplementary figures (volcano, chr distribution, violin, lollipop)
-#   STEP 11: Venn diagram (methylation x expression overlap)
+#   STEP 9:  Overview figures (Fig. 4b,c; Extended Data Fig. 8b,d) and rDMR table
+#   STEP 10: Supplementary figures (volcano, chr distribution, violin, lollipop;
+#            Extended Data Fig. 8a,c,e)
+#   STEP 11: Venn diagram (methylation x expression overlap; Fig. 4d)
+#   STEP 12: Methylation impact score, top 50 genes (Extended Data Fig. 8f)
 # ==============================================================================
 
 # ==============================================================================
 # GLOBAL PATHS  -- edit only this section when moving to a new machine
 # ==============================================================================
 
-BASE        <- "/Users/sakatama/Dropbox/Personal/WGBS/Bismark_pipeline"
+BASE        <- "path/to/Bismark_pipeline"   # folder that holds the WGBS data
 OUT_MKIT    <- file.path(BASE, "methylKit")
 OUT_ALL     <- file.path(OUT_MKIT, "manuscript")
 
@@ -55,6 +57,7 @@ RDS_ANNOT_OBJ   <- file.path(OUT_MKIT, "annotation_object_complete_with_UTR_CDS.
 # Final annotated CSV (canonical output used by all figure scripts)
 CSV_FINAL       <- file.path(OUT_ALL, "Final_annotated_biologically_relevant_DMRs.csv")
 CSV_FINAL_ADJ   <- file.path(OUT_ALL, "Final_annotated_biologically_relevant_DMRs_coord_adjusted.csv")
+CSV_RDMR_ADJ    <- file.path(OUT_ALL, "Final_annotated_regulatory_DMRs_coord_adjusted.csv")
 
 # Create output directory if needed
 dir.create(OUT_ALL, recursive = TRUE, showWarnings = FALSE)
@@ -84,6 +87,20 @@ suppressPackageStartupMessages({
   library(ggrepel)
   library(RColorBrewer)
 })
+
+# Other packages (S4Vectors, plyr, ...) can mask these functions, depending on
+# the loading order. Always use the dplyr versions.
+rename    <- dplyr::rename
+select    <- dplyr::select
+filter    <- dplyr::filter
+mutate    <- dplyr::mutate
+summarise <- dplyr::summarise
+group_by  <- dplyr::group_by
+arrange   <- dplyr::arrange
+distinct  <- dplyr::distinct
+left_join <- dplyr::left_join
+count     <- dplyr::count
+desc      <- dplyr::desc
 
 # ==============================================================================
 # STEP 1: LOAD AND QC METHYLATION DATA
@@ -149,7 +166,7 @@ if (!file.exists(RDS_SIGDMR)) {
   diff_meth <- calculateDiffMeth(tiles)
   sig_dmr   <- getMethylDiff(diff_meth, difference = 20, qvalue = 0.01)
 
-  cat("Total significant DMRs (|Δmeth|≥20%, q<0.01):", length(sig_dmr), "\n")
+  cat("Total significant DMRs (|Δmeth|≥20%, q<0.01):", nrow(sig_dmr), "\n")
 
   saveRDS(filtered_obj,   RDS_FILTERED)
   saveRDS(normalized_obj, RDS_NORMALIZED)
@@ -165,7 +182,7 @@ if (!file.exists(RDS_SIGDMR)) {
   sig_dmr   <- readRDS(RDS_SIGDMR)
   diff_meth <- readRDS(RDS_DIFFMETH)
   cat("Loaded:", RDS_SIGDMR, "\n")
-  cat("Total significant DMRs:", length(sig_dmr), "\n")
+  cat("Total significant DMRs:", nrow(sig_dmr), "\n")
 }
 
 # ==============================================================================
@@ -623,13 +640,19 @@ prepare_unique_dmrs <- function(df) {
     ungroup()
 }
 
-dmr_unique     <- prepare_unique_dmrs(biologically_relevant_dmrs)
-regulatory_dmrs <- length(unique(biologically_relevant_dmrs$peak))
-hyper_rdmrs    <- sum(dmr_unique$methylation_status == "Hyper-rDMRs")
-hypo_rdmrs     <- sum(dmr_unique$methylation_status == "Hypo-rDMRs")
+dmr_unique      <- prepare_unique_dmrs(biologically_relevant_dmrs)
+annotated_dmrs  <- nrow(dmr_unique)
+
+# Regulatory DMRs (rDMRs): unique DMRs overlapping an enhancer, promoter, TSS or
+# CTCF site. prepare_unique_dmrs() keeps the regulatory row of a DMR when it has one.
+rdmr_unique     <- dmr_unique %>% filter(region_category == "Regulatory")
+regulatory_dmrs <- nrow(rdmr_unique)
+hyper_rdmrs     <- sum(rdmr_unique$methylation_status == "Hyper-rDMRs")
+hypo_rdmrs      <- sum(rdmr_unique$methylation_status == "Hypo-rDMRs")
 
 cat("\n=== KEY STATISTICS ===\n")
-cat("Total unique regulatory DMRs:", regulatory_dmrs, "\n")
+cat("Total unique annotated DMRs:", annotated_dmrs, "\n")
+cat("Total unique regulatory DMRs (rDMRs):", regulatory_dmrs, "\n")
 cat("Hyper-rDMRs:", hyper_rdmrs, sprintf("(%.1f%%)\n", hyper_rdmrs/regulatory_dmrs*100))
 cat("Hypo-rDMRs:",  hypo_rdmrs,  sprintf("(%.1f%%)\n", hypo_rdmrs/regulatory_dmrs*100))
 
@@ -639,7 +662,13 @@ cat("Hypo-rDMRs:",  hypo_rdmrs,  sprintf("(%.1f%%)\n", hypo_rdmrs/regulatory_dmr
 
 cat("\n======  STEP 9: OVERVIEW FIGURES  ======\n")
 
-# --- Feature distribution matrix (hyper/hypo stacked bar) ---
+# --- rDMR table (Supplementary Table 15, mm39 coordinates) ---
+
+write.csv(data_adjusted %>% filter(feature_type %in% c("enhancer","promoter","TSS","ctcf")),
+          CSV_RDMR_ADJ, row.names = FALSE)
+cat("Saved:", CSV_RDMR_ADJ, "\n")
+
+# --- Fig. 4b: feature distribution matrix (hyper/hypo stacked bar) ---
 
 feature_dist <- biologically_relevant_dmrs %>%
   mutate(methylation_status = ifelse(meth.diff > 0, "Hypermethylated", "Hypomethylated")) %>%
@@ -687,19 +716,20 @@ legend("topright",
        legend = c("Hypermethylated","Hypomethylated"),
        fill   = methylation_colors[c("Hypermethylated","Hypomethylated")],
        border = "black", bty = "n", cex = 1.2)
-mtext(paste0("Total Regulatory DMRs: ", regulatory_dmrs,
-             "  |  Hyper: ", hyper_rdmrs, "  |  Hypo: ", hypo_rdmrs),
+mtext(paste0("Total annotated DMRs: ", annotated_dmrs,
+             "  |  rDMRs: ", regulatory_dmrs,
+             " (hyper: ", hyper_rdmrs, ", hypo: ", hypo_rdmrs, ")"),
       side = 1, line = 5, cex = 1.0)
 dev.off()
 cat("Saved: Fig_Feature_Distribution_Stacked.pdf\n")
 
-# --- Hyper vs Hypo pie chart ---
+# --- Fig. 4c: hyper- vs hypo-rDMRs pie chart ---
 
 hyper_hypo_data <- data.frame(
   Category   = c("Hypermethylated","Hypomethylated"),
   Count      = c(hyper_rdmrs, hypo_rdmrs),
-  Percentage = c(round(hyper_rdmrs/regulatory_dmrs*100,1),
-                 round(hypo_rdmrs/regulatory_dmrs*100,1))
+  Percentage = c(round(hyper_rdmrs/regulatory_dmrs*100,2),
+                 round(hypo_rdmrs/regulatory_dmrs*100,2))
 )
 
 pie_plot <- ggplot(hyper_hypo_data, aes(x = "", y = Count, fill = Category)) +
@@ -712,11 +742,53 @@ pie_plot <- ggplot(hyper_hypo_data, aes(x = "", y = Count, fill = Category)) +
   theme(legend.position = "none",
         plot.title = element_text(hjust = 0.5, size = 14, face = "bold")) +
   labs(title = "Hypermethylated vs Hypomethylated Regulatory DMRs",
-       subtitle = paste0("Total: ", regulatory_dmrs, " unique DMRs"))
+       subtitle = paste0("Total: ", regulatory_dmrs, " unique rDMRs"))
 
 ggsave(file.path(OUT_ALL, "Fig_Hyper_vs_Hypo_Pie.pdf"), pie_plot, width=7, height=6, dpi=300)
 ggsave(file.path(OUT_ALL, "Fig_Hyper_vs_Hypo_Pie.png"), pie_plot, width=7, height=6, dpi=300)
 cat("Saved: Fig_Hyper_vs_Hypo_Pie\n")
+
+# --- ED Fig. 8b,d: pie charts of all significant and of annotated DMRs ---
+
+make_dmr_pie <- function(counts, colors, title) {
+  pie_df <- data.frame(Category = factor(names(counts), levels = names(counts)),
+                       Count    = as.numeric(counts))
+  pie_df$Percentage <- pie_df$Count / sum(pie_df$Count) * 100
+  ggplot(pie_df, aes(x = "", y = Count, fill = Category)) +
+    geom_bar(stat = "identity", width = 1, color = "black", linewidth = 0.5) +
+    coord_polar("y", start = 0) +
+    geom_text(aes(label = sprintf("%d\n(%.2f%%)", as.integer(Count), Percentage)),
+              position = position_stack(vjust = 0.5), size = 4) +
+    scale_fill_manual(values = colors, name = "") +
+    theme_void() +
+    theme(plot.title = element_text(hjust = 0.5, size = 14, face = "bold")) +
+    labs(title    = title,
+         subtitle = paste0("Total: ", sum(pie_df$Count), " unique DMRs"))
+}
+
+# 8b: all significant DMRs, before annotation
+sig_diff <- getData(sig_dmr)$meth.diff
+pie_8b   <- make_dmr_pie(c("Hyper-DMRs" = sum(sig_diff > 0), "Hypo-DMRs" = sum(sig_diff < 0)),
+                         c("Hyper-DMRs" = "#E6A8A8", "Hypo-DMRs" = "#A8D5D8"),
+                         "All significant DMRs")
+ggsave(file.path(OUT_ALL, "Supp_All_DMRs_Hyper_vs_Hypo_Pie.pdf"), pie_8b, width=7, height=6, dpi=300)
+ggsave(file.path(OUT_ALL, "Supp_All_DMRs_Hyper_vs_Hypo_Pie.png"), pie_8b, width=7, height=6, dpi=300, bg="white")
+
+# 8d: annotated DMRs, by the type of feature they overlap
+region_by_peak <- biologically_relevant_dmrs %>%
+  mutate(is_regulatory = feature_type %in% c("enhancer","promoter","TSS","ctcf")) %>%
+  group_by(peak) %>%
+  summarise(regulatory = any(is_regulatory), genic = any(!is_regulatory), .groups = "drop")
+region_counts <- c("Regulatory only" = sum( region_by_peak$regulatory & !region_by_peak$genic),
+                   "Genic only"      = sum(!region_by_peak$regulatory &  region_by_peak$genic),
+                   "Overlap"         = sum( region_by_peak$regulatory &  region_by_peak$genic))
+cat("Annotated DMRs by region:\n"); print(region_counts)
+pie_8d <- make_dmr_pie(region_counts,
+                       c("Regulatory only"="#EDA6C4", "Genic only"="#A9C8E6", "Overlap"="#CCCCCC"),
+                       "Annotated DMRs by genomic region")
+ggsave(file.path(OUT_ALL, "Supp_DMR_Region_Category_Pie.pdf"), pie_8d, width=7, height=6, dpi=300)
+ggsave(file.path(OUT_ALL, "Supp_DMR_Region_Category_Pie.png"), pie_8d, width=7, height=6, dpi=300, bg="white")
+cat("Saved: Supp_All_DMRs_Hyper_vs_Hypo_Pie, Supp_DMR_Region_Category_Pie\n")
 
 # ==============================================================================
 # STEP 10: SUPPLEMENTARY FIGURES
@@ -727,7 +799,7 @@ cat("\n======  STEP 10: SUPPLEMENTARY FIGURES  ======\n")
 all_dmrs     <- readRDS(RDS_DIFFMETH)
 all_dmrs_df  <- as.data.frame(getData(all_dmrs))
 
-# --- Volcano plot (all DMRs before filtering) ---
+# --- ED Fig. 8a: volcano plot (all tiles before filtering) ---
 
 volcano_data <- all_dmrs_df %>%
   mutate(
@@ -765,7 +837,7 @@ ggsave(file.path(OUT_ALL, "Supp_Volcano_Plot.pdf"), volcano_plot, width=8, heigh
 ggsave(file.path(OUT_ALL, "Supp_Volcano_Plot.png"), volcano_plot, width=8, height=6, dpi=300)
 cat("Saved: Supp_Volcano_Plot\n")
 
-# --- Chromosome distribution (significant DMRs only) ---
+# --- ED Fig. 8c: chromosome distribution (significant DMRs only) ---
 
 sig_dmr_df <- getData(sig_dmr) %>%
   as.data.frame() %>%
@@ -821,7 +893,7 @@ ggsave(file.path(OUT_ALL, "Supp_Methylation_Distribution_Violin.pdf"), meth_dist
 ggsave(file.path(OUT_ALL, "Supp_Methylation_Distribution_Violin.png"), meth_dist_plot, width=8, height=6, dpi=300)
 cat("Saved: Supp_Methylation_Distribution_Violin\n")
 
-# --- Top 20 genes by DMR count (lollipop) ---
+# --- ED Fig. 8e: top 20 genes by DMR count (lollipop) ---
 
 top_genes <- biologically_relevant_dmrs %>%
   filter(!is.na(gene_symbols), gene_symbols != "") %>%
@@ -845,13 +917,13 @@ lollipop_plot <- ggplot(top_genes, aes(x=gene_symbols, y=n_dmrs)) +
   geom_point(aes(size=abs(mean_meth_diff), fill=direction),
              shape=21, color="black", stroke=0.5) +
   scale_fill_manual(values=c("Hypermethylated"="#E6A8A8","Hypomethylated"="#A8D5D8"), name="Direction") +
-  scale_size_continuous(name="Mean |Δmeth| (%)", range=c(4,12)) +
+  scale_size_continuous(name="|Mean meth.diff| (%)", range=c(4,12)) +
   coord_flip() +
   theme_wgbs +
   theme(axis.text.y=element_text(size=10, face="italic"),
         legend.position="right") +
-  labs(title    = "Top 20 genes with multiple regulatory DMRs",
-       subtitle = "Genes with ≥3 DMRs; point size = mean methylation change",
+  labs(title    = "Top 20 genes by number of annotated DMRs",
+       subtitle = "Genes with ≥3 DMRs; point size = |mean methylation difference|",
        x = "", y = "Number of DMRs")
 
 ggsave(file.path(OUT_ALL, "Supp_Top_Genes_Lollipop.pdf"), lollipop_plot, width=10, height=8, dpi=300)
@@ -897,7 +969,7 @@ ggsave(file.path(OUT_ALL, "Supp_Feature_Cooccurrence.png"), cooccur_plot, width=
 cat("Saved: Supp_Feature_Cooccurrence\n")
 
 # ==============================================================================
-# STEP 11: VENN DIAGRAM (methylation × expression overlap)
+# STEP 11: VENN DIAGRAM (methylation × expression overlap; Fig. 4d)
 # ==============================================================================
 # Requires the manually curated CSV with 4 gene-list columns:
 #   Upregulated_genes_Vav1Cre_vs_WT
@@ -957,6 +1029,73 @@ if (file.exists(VENN_INPUT)) {
 }
 
 # ==============================================================================
+# STEP 12: METHYLATION IMPACT SCORE, TOP 50 GENES (ED Fig. 8f)
+# Impact score = total DMRs x mean |meth.diff|
+#   total DMRs:       unique annotated DMRs of the gene, regulatory and genic
+#   mean |meth.diff|: mean over all annotation rows of these DMRs
+# Bar colour = type of regulatory region that the DMRs of the gene overlap
+# ==============================================================================
+
+cat("\n======  STEP 12: METHYLATION IMPACT SCORE  ======\n")
+
+disruption_colors <- c(
+  "Multi-regulatory regions" = "#4DB6AC",
+  "Promoter/TSS only"        = "#BA68C8",
+  "Enhancer only"            = "#E57373",
+  "CTCF only"                = "#64B5F6",
+  "Genic regions"            = "grey"
+)
+
+impact_df <- biologically_relevant_dmrs %>%
+  filter(!is.na(gene_symbols), gene_symbols != "") %>%
+  group_by(gene_symbols) %>%
+  summarise(
+    n_total_dmrs       = length(unique(peak)),
+    mean_abs_meth_diff = mean(abs(meth.diff)),
+    n_enhancer         = sum(feature_type == "enhancer"),
+    n_ctcf             = sum(feature_type == "ctcf"),
+    n_promoter         = sum(feature_type == "promoter"),
+    n_tss              = sum(feature_type == "TSS"),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    impact_score       = n_total_dmrs * mean_abs_meth_diff,
+    n_regulatory_types = (n_enhancer > 0) + (n_ctcf > 0) + (n_promoter > 0) + (n_tss > 0),
+    disruption_pattern = case_when(
+      n_regulatory_types >= 2     ~ "Multi-regulatory regions",
+      n_regulatory_types == 0     ~ "Genic regions",
+      n_promoter > 0 | n_tss > 0  ~ "Promoter/TSS only",
+      n_enhancer > 0              ~ "Enhancer only",
+      TRUE                        ~ "CTCF only"
+    ),
+    disruption_pattern = factor(disruption_pattern, levels = names(disruption_colors))
+  ) %>%
+  arrange(desc(impact_score))
+
+top50_genes <- head(impact_df, 50)
+
+write.csv(impact_df,   file.path(OUT_ALL, "Impact_Score_all_genes.csv"),   row.names = FALSE)
+write.csv(top50_genes, file.path(OUT_ALL, "Impact_Score_top50_genes.csv"), row.names = FALSE)
+
+impact_plot <- ggplot(top50_genes,
+                      aes(x = reorder(gene_symbols, -impact_score),
+                          y = impact_score, fill = disruption_pattern)) +
+  geom_bar(stat = "identity", color = "black", linewidth = 0.3) +
+  scale_fill_manual(values = disruption_colors, name = "") +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.05))) +
+  theme_classic(base_size = 11) +
+  theme(plot.title  = element_text(face = "bold", size = 14, hjust = 0.5),
+        axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1, size = 9, face = "italic"),
+        axis.text   = element_text(color = "black")) +
+  labs(title    = "Top 50 genes by methylation impact score",
+       subtitle = "Impact score = total DMRs x mean |methylation difference|",
+       x = "", y = "Impact score")
+
+ggsave(file.path(OUT_ALL, "Supp_Top50_Impact_Score.pdf"), impact_plot, width=14, height=8, dpi=300)
+ggsave(file.path(OUT_ALL, "Supp_Top50_Impact_Score.png"), impact_plot, width=14, height=8, dpi=300)
+cat("Saved: Supp_Top50_Impact_Score\n")
+
+# ==============================================================================
 # DONE
 # ==============================================================================
 
@@ -966,11 +1105,16 @@ cat(strrep("=", 70), "\n\n")
 cat("Key output files in:", OUT_ALL, "\n")
 cat("  Final_annotated_biologically_relevant_DMRs.csv\n")
 cat("  Final_annotated_biologically_relevant_DMRs_coord_adjusted.csv\n")
+cat("  Final_annotated_regulatory_DMRs_coord_adjusted.csv\n")
 cat("  Fig_Feature_Distribution_Stacked.pdf\n")
 cat("  Fig_Hyper_vs_Hypo_Pie.pdf/.png\n")
+cat("  Supp_All_DMRs_Hyper_vs_Hypo_Pie.pdf/.png\n")
+cat("  Supp_DMR_Region_Category_Pie.pdf/.png\n")
 cat("  Supp_Volcano_Plot.pdf/.png\n")
 cat("  Supp_Chromosome_Distribution.pdf/.png\n")
 cat("  Supp_Methylation_Distribution_Violin.pdf/.png\n")
 cat("  Supp_Top_Genes_Lollipop.pdf/.png\n")
 cat("  Supp_Feature_Cooccurrence.pdf/.png\n")
 cat("  Venn_methylation_expression_overlap.tiff\n")
+cat("  Supp_Top50_Impact_Score.pdf/.png\n")
+cat("  Impact_Score_all_genes.csv, Impact_Score_top50_genes.csv\n")

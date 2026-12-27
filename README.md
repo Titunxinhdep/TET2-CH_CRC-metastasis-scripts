@@ -104,7 +104,7 @@ BiocManager::install(c("methylKit", "rtracklayer", "GenomicRanges", "GenomicFeat
   "SingleCellExperiment", "EnhancedVolcano"))
 install.packages(c("Seurat", "SeuratObject", "dplyr", "ggplot2", "patchwork", "cowplot",
   "RColorBrewer", "circlize", "openxlsx", "ggalluvial", "ggbeeswarm", "ggpubr",
-  "viridis", "tidyr", "tibble", "data.table", "rstatix", "scales", "VennDiagram",
+  "viridis", "tidyr", "tibble", "readr", "data.table", "rstatix", "scales", "VennDiagram",
   "gridExtra", "pheatmap", "ggrepel", "babelgene"))
 ```
 
@@ -212,18 +212,20 @@ Single-cell RNA-seq analysis of tumor-infiltrating leukocytes (Vav1-Cre*Tet2*KO 
 
 Whole-genome bisulfite sequencing analysis — genome-wide DMR calling and annotation (*Tet2*KO vs WT PD-1⁺CD8⁺ TILs).
 
-| Step | Description |
-|------|-------------|
-| 1–2 | Load Bismark coverage files, QC, DMR calling (methylKit) |
-| 3 | Coordinate shift adjustment (NNNNN-trimmed mm39 genome) |
-| 4–5 | Build annotation object (exon, intron, promoter, TSS, enhancer, CTCF, UTR, CDS) |
-| 6–7 | Annotate DMRs (annotatePeakInBatch + BioMart), gene symbol propagation |
-| 8 | Export coordinate-adjusted CSVs |
-| 9–10 | Overview figures (stacked bar, pie, volcano, chromosome distribution, violin, lollipop) |
-| 11 | Venn diagram — methylation × expression overlap |
+| Step | Description | Figure |
+|------|-------------|--------|
+| 1–2 | Load Bismark coverage files, QC, DMR calling (methylKit) | — |
+| 3 | Coordinate shift adjustment (NNNNN-trimmed mm39 genome) | — |
+| 4–5 | Build annotation object (exon, intron, promoter, TSS, enhancer, CTCF, UTR, CDS) | — |
+| 6–7 | Annotate DMRs (annotatePeakInBatch + BioMart), gene symbol propagation | — |
+| 8 | Export coordinate-adjusted CSVs | Supp. Table 14 |
+| 9 | Regulatory DMR (rDMR) table, stacked bar, pie charts | Fig. 4b,c; Ext. Data Fig. 8b,d; Supp. Table 15 |
+| 10 | Volcano, chromosome distribution, violin, top 20 genes by DMR count | Ext. Data Fig. 8a,c,e |
+| 11 | Venn diagram — methylation × expression overlap | Fig. 4d |
+| 12 | Methylation impact score, top 50 genes | Ext. Data Fig. 8f |
 
 **R packages required:**
-`methylKit`, `data.table`, `rtracklayer`, `GenomicRanges`, `GenomicFeatures`, `txdbmaker`, `ChIPpeakAnno`, `biomaRt`, `dplyr`, `ggplot2`, `scales`, `patchwork`, `VennDiagram`, `grid`
+`methylKit`, `data.table`, `rtracklayer`, `GenomicRanges`, `GenomicFeatures`, `txdbmaker`, `ChIPpeakAnno`, `biomaRt`, `dplyr`, `tidyr`, `tibble`, `readr`, `ggplot2`, `ggrepel`, `RColorBrewer`, `scales`, `patchwork`, `VennDiagram`, `grid`, `gridExtra`
 
 ---
 
@@ -231,16 +233,19 @@ Whole-genome bisulfite sequencing analysis — genome-wide DMR calling and annot
 
 Focused analysis of the *Tox* locus — CpG-level methylation, DMR characterization, and publication figures.
 
-| Step | Description |
-|------|-------------|
-| 1–2 | Extract *Tox* CpG sites, filter, normalize, differential methylation (CpG + tile) |
-| 3–5 | Annotate *Tox* DMRs, gene symbol propagation, filter biologically relevant DMRs |
-| 6–7 | Coordinate adjustment, summary statistics (manuscript numbers) |
-| 8 | Fig. — CpG methylation difference track + gene structure overlay |
-| 9 | Fig. — DMR scatter plot (spatial landscape) |
-| 10 | Fig. — Methylation heatmap (significant CpGs) |
-| 11 | Fig. — CpG tracks (WT vs KO individual samples) |
-| 12 | Supplementary figures (volcano, DMR characteristics, regulatory element analysis) |
+| Step | Description | Figure |
+|------|-------------|--------|
+| 1–2 | Extract *Tox* CpG sites, filter, normalize, differential methylation (CpG + tile) | — |
+| 3–5 | Annotate *Tox* DMRs, gene symbol propagation, filter biologically relevant DMRs | — |
+| 6–7 | Coordinate adjustment to mm39, summary statistics (manuscript numbers) | Supp. Table 18 |
+| 8 | CpG methylation difference track + gene structure overlay; DMR box plot by feature | Fig. 4f,h |
+| 9 | DMR scatter plot (spatial landscape) | Fig. 4g |
+| 10 | Methylation heatmap (significant CpGs) | Fig. 4e |
+| 11 | CpG tracks (WT vs KO individual samples) | Fig. 4f |
+| 12 | Volcano, WT vs KO scatter, DMC and DMR histograms, regulatory element analysis | Ext. Data Fig. 8g–j |
+
+Extended Data Fig. 8j uses the 56 unique annotated *Tox* DMRs (Supplementary Table 18).
+Plot axes and exported source data are in mm39 coordinates.
 
 **R packages required:**
 `methylKit`, `rtracklayer`, `GenomicRanges`, `ChIPpeakAnno`, `biomaRt`, `dplyr`, `tidyr`, `ggplot2`, `scales`, `patchwork`, `cowplot`, `gridExtra`, `pheatmap`, `viridis`, `ggpubr`, `ggrepel`, `RColorBrewer`, `ComplexHeatmap`, `circlize`

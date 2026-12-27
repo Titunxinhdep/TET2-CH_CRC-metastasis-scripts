@@ -22,7 +22,7 @@
 # GLOBAL PATHS — edit only this section
 # ==============================================================================
 
-BASE      <- "/Users/sakatama/Dropbox/Personal/WGBS/Bismark_pipeline"
+BASE      <- "path/to/Bismark_pipeline"   # folder that holds the WGBS data
 OUT_TOX   <- file.path(BASE, "methylKit/Tox/manuscript")
 
 # Canonical annotation object (with UTR + CDS) — output of whole-genome pipeline
@@ -79,6 +79,21 @@ suppressPackageStartupMessages({
   library(ComplexHeatmap)
   library(circlize)
 })
+
+# Other packages (S4Vectors, plyr, ...) can mask these functions, depending on
+# the loading order. Always use the dplyr versions.
+rename    <- dplyr::rename
+select    <- dplyr::select
+filter    <- dplyr::filter
+mutate    <- dplyr::mutate
+summarise <- dplyr::summarise
+group_by  <- dplyr::group_by
+arrange   <- dplyr::arrange
+distinct  <- dplyr::distinct
+left_join <- dplyr::left_join
+count     <- dplyr::count
+slice     <- dplyr::slice
+desc      <- dplyr::desc
 
 # ==============================================================================
 # SHARED AESTHETICS
@@ -154,12 +169,12 @@ if (!file.exists(RDS_TOX_SIG_DMR) || !file.exists(RDS_TOX_SIG_DMC)) {
                                     cov.bases = 0, mc.cores = 4)
   diff_tile     <- calculateDiffMeth(tiles)
   sig_dmr_tox   <- getMethylDiff(diff_tile, difference = 20, qvalue = 0.01)
-  cat("Significant tile DMRs:", length(sig_dmr_tox), "\n")
+  cat("Significant tile DMRs:", nrow(sig_dmr_tox), "\n")
 
   # --- CpG-level DMCs ---
   diff_cpg      <- calculateDiffMeth(tox_cpg_united)
   sig_dmc_tox   <- getMethylDiff(diff_cpg, difference = 20, qvalue = 0.01)
-  cat("Significant DMCs:", length(sig_dmc_tox), "\n")
+  cat("Significant DMCs:", nrow(sig_dmc_tox), "\n")
 
   saveRDS(tox_cpg_raw,    RDS_TOX_RAW)
   saveRDS(tox_cpg_filt,   RDS_TOX_FILT)
@@ -182,7 +197,7 @@ if (!file.exists(RDS_TOX_SIG_DMR) || !file.exists(RDS_TOX_SIG_DMC)) {
   sig_dmr_tox    <- readRDS(RDS_TOX_SIG_DMR)
   sig_dmc_tox    <- readRDS(RDS_TOX_SIG_DMC)
   cat("Loaded Tox DMR/DMC objects.\n")
-  cat("Tile DMRs:", length(sig_dmr_tox), " | CpG DMCs:", length(sig_dmc_tox), "\n")
+  cat("Tile DMRs:", nrow(sig_dmr_tox), " | CpG DMCs:", nrow(sig_dmc_tox), "\n")
 }
 
 # ==============================================================================
@@ -329,6 +344,23 @@ if (!file.exists(CSV_TOX_FINAL_ADJ)) {
   cat("Loaded:", CSV_TOX_FINAL_ADJ, "\n")
 }
 
+# The reads were aligned to a genome without the leading Ns of each chromosome, and the
+# analysis runs in those coordinates. tox_shift converts them to mm39 for plot axes and
+# exported source data (mm39 position = position + tox_shift).
+tox_chr    <- unique(as.character(getData(sig_dmr_tox)$chr))
+shift_tab  <- read.csv(SHIFT_FILE)
+tox_shift  <- shift_tab$shift[match(tox_chr, shift_tab$chr)]
+stopifnot(length(tox_shift) == 1, !is.na(tox_shift))
+cat("Shift to mm39 for", tox_chr, ":", tox_shift, "bp\n")
+
+# x axis with mm39 labels, for plots drawn in the trimmed-genome coordinates
+scale_x_mm39 <- function() {
+  scale_x_continuous(
+    breaks = c(6750000, 6850000, 6950000) - tox_shift,
+    labels = function(x) format(x + tox_shift, scientific = FALSE, trim = TRUE)
+  )
+}
+
 # ==============================================================================
 # STEP 7: SUMMARY STATISTICS (for manuscript)
 # ==============================================================================
@@ -367,7 +399,12 @@ cat("Enhancer+CTCF mean meth.diff:", enh_ctcf_mean, "%, max:", enh_ctcf_max, "%\
 cat("Feature breakdown:\n"); print(feature_summary_tox)
 
 write.csv(feature_summary_tox, file.path(OUT_TOX, "Tox_feature_summary.csv"), row.names = FALSE)
-write.csv(unique_dmrs_tox,     file.path(OUT_TOX, "Tox_unique_DMRs.csv"),     row.names = FALSE)
+write.csv(unique_dmrs_tox %>%
+            mutate(start          = start          + tox_shift,
+                   end            = end            + tox_shift,
+                   start_position = start_position + tox_shift,
+                   end_position   = end_position   + tox_shift),
+          file.path(OUT_TOX, "Tox_unique_DMRs.csv"), row.names = FALSE)   # mm39
 
 # ==============================================================================
 # HELPER: PREPARE CpG-LEVEL METHYLATION DATA
@@ -511,6 +548,7 @@ create_gene_track <- function(tox_gene_annot, x_range, height = 0) {
                         color = "black", stroke = 0.3, inherit.aes = FALSE)
 
   p <- p +
+    scale_x_mm39() +
     coord_cartesian(xlim = x_range, ylim = c(-12, 12)) +
     theme_pub +
     theme(axis.text.y  = element_blank(),
@@ -518,7 +556,7 @@ create_gene_track <- function(tox_gene_annot, x_range, height = 0) {
           axis.title.y = element_blank(),
           panel.border = element_blank(),
           plot.margin  = margin(2, 20, 5, 20)) +
-    labs(x = "Genomic position (bp)", y = NULL)
+    labs(x = "Genomic position (bp, mm39)", y = NULL)
 
   p
 }
@@ -540,6 +578,7 @@ fig1_panel_a <- tox_meth_data %>%
              color = "black", alpha = 0.7, linewidth = 0.5) +
   geom_hline(yintercept = 0, linetype = "solid",
              color = "black", alpha = 0.5, linewidth = 0.4) +
+  scale_x_mm39() +
   coord_cartesian(xlim = x_range, ylim = c(-70, 100)) +
   theme_pub +
   theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
@@ -605,6 +644,7 @@ fig2_panel_a <- ggplot(plot_data_dmr,
   scale_size_continuous(name = "|Δmeth| (%)", range = c(2, 7)) +
   geom_hline(yintercept = c(-20, 20), linetype = "dashed",
              color = "black", alpha = 0.6) +
+  scale_x_mm39() +
   coord_cartesian(xlim = x_range, ylim = c(-40, 70)) +
   theme_pub +
   theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
@@ -654,34 +694,40 @@ sample_annot <- data.frame(
 )
 annot_colors <- list(Condition = c("WT" = "#2166AC", "Tet2KO" = "#D6604D"))
 
-heatmap_colors <- colorRampPalette(
-  c("#053061","#2166AC","#4393C3","#92C5DE","#D1E5F0",
-    "#F7F7F7","#FDDBC7","#F4A582","#D6604D","#B2182B","#67001F"))(100)
-
-pdf(file.path(OUT_TOX, "Fig3_Tox_methylation_heatmap.pdf"), width = 6, height = 8)
-pheatmap(
-  heatmap_matrix,
-  annotation_col          = sample_annot,
-  annotation_colors       = annot_colors,
-  color                   = heatmap_colors,
-  scale                   = "row",
-  clustering_distance_rows= "correlation",
-  clustering_method       = "ward.D2",
-  cluster_rows            = TRUE,
-  cluster_cols            = FALSE,
-  cutree_rows             = 3,
-  show_rownames           = FALSE,
-  show_colnames           = FALSE,
-  treeheight_row          = 0,
-  treeheight_col          = 0,
-  main                    = "",
-  border_color            = NA,
-  legend                  = TRUE,
-  annotation_legend       = TRUE,
-  annotation_names_col    = FALSE
-)
-dev.off()
-cat("Saved: Fig3_Tox_methylation_heatmap.pdf\n")
+# Fig. 4e: viridis colours, row Z-score, euclidean distance, complete linkage,
+# rows and columns clustered.
+# pheatmap::pheatmap is called explicitly (ComplexHeatmap masks it) and writes and closes
+# the PDF itself, so no PDF device stays open.
+graphics.off()
+draw_fig4e <- function(file, with_text) {
+  pheatmap::pheatmap(
+    heatmap_matrix,
+    filename                 = file,
+    width                    = 6,
+    height                   = 8,
+    annotation_col           = sample_annot,
+    annotation_colors        = annot_colors,
+    color                    = viridis::viridis(100),
+    scale                    = "row",
+    clustering_distance_rows = "euclidean",
+    clustering_distance_cols = "euclidean",
+    show_rownames            = FALSE,
+    show_colnames            = with_text,
+    treeheight_row           = 0,
+    treeheight_col           = 0,
+    main                     = "",
+    fontsize                 = 12,
+    border_color             = NA,
+    legend                   = with_text,
+    annotation_legend        = with_text,
+    annotation_names_col     = FALSE,
+    annotation_names_row     = FALSE
+  )
+}
+draw_fig4e(file.path(OUT_TOX, "Fig3_Tox_methylation_heatmap.pdf"), with_text = TRUE)
+draw_fig4e(file.path(OUT_TOX, "Fig4e_heatmap_clean.pdf"),          with_text = FALSE)
+cat("Fig. 4e: n =", nrow(heatmap_matrix), "CpG sites\n")
+cat("Saved: Fig3_Tox_methylation_heatmap.pdf, Fig4e_heatmap_clean.pdf\n")
 
 # ==============================================================================
 # STEP 11: FIGURE 4 — CpG TRACKS (individual samples WT vs KO)
@@ -706,21 +752,22 @@ tracks_list <- lapply(seq_len(n_samples), function(i) {
 })
 tracks_data <- do.call(rbind, tracks_list)
 
-# Highlight significant DMR windows
-sig_dmr_df  <- as.data.frame(getData(sig_dmr_tox))
+# Grey bars: significant DMCs (Supplementary Table 17)
+sig_bar_df  <- as.data.frame(getData(sig_dmc_tox))
 plot_range  <- range(tracks_data$pos)
-sig_in_range <- sig_dmr_df %>%
+sig_in_range <- sig_bar_df %>%
   filter(start >= plot_range[1], end <= plot_range[2])
 
 fig4_tracks <- ggplot(tracks_data, aes(x = pos, y = methylation, color = sample_type)) +
   geom_point(size = 1.2, alpha = 0.7) +
   facet_wrap(~sample_type, ncol = 1) +
   scale_color_manual(values = c("WT" = "#2166AC", "KO" = "#D6604D")) +
-  ylim(0, 100) +
+  scale_x_mm39() +
+  coord_cartesian(ylim = c(0, 100)) +   # ylim() would drop the grey bars
   theme_pub +
   theme(axis.text.x = element_text(angle = 45, hjust = 1),
         legend.position = "none") +
-  labs(x = "Genomic position (bp)", y = "Methylation (%)",
+  labs(x = "Genomic position (bp, mm39)", y = "Methylation (%)",
        title = "Tox locus CpG methylation — individual samples")
 
 if (nrow(sig_in_range) > 0) {
@@ -755,6 +802,7 @@ smooth_lines <- group_means %>%
 fig4_trend <- ggplot(smooth_lines, aes(x = pos, y = methylation, color = sample_type)) +
   geom_line(linewidth = 1.2) +
   scale_color_manual(values = c("WT" = "#2166AC", "KO" = "#D6604D"), name = "") +
+  scale_x_mm39() +
   coord_cartesian(xlim = plot_range, ylim = c(0, 100)) +
   theme_pub +
   theme(axis.text.x = element_blank(), axis.ticks.x = element_blank(),
@@ -782,8 +830,10 @@ diff_cpg_df       <- getData(diff_meth_cpg_all) %>% as.data.frame()
 all_cpg_df <- getData(tox_cpg_united) %>%
   as.data.frame() %>%
   mutate(
-    WT_mean  = (numCs1/(numCs1+numTs1) + numCs2/(numCs2+numTs2) + numCs3/(numCs3+numTs3)) / 3 * 100,
-    KO_mean  = (numCs4/(numCs4+numTs4) + numCs5/(numCs5+numTs5) + numCs6/(numCs6+numTs6)) / 3 * 100
+    # ED Fig. 8h: numCs / coverage. After
+    # normalizeCoverage() the counts are rounded, so numCs + numTs can differ from coverage.
+    WT_mean  = (numCs1/coverage1 + numCs2/coverage2 + numCs3/coverage3) / 3 * 100,
+    KO_mean  = (numCs4/coverage4 + numCs5/coverage5 + numCs6/coverage6) / 3 * 100
   ) %>%
   left_join(diff_cpg_df %>% dplyr::select(start, meth.diff, qvalue), by = "start") %>%
   mutate(
@@ -824,6 +874,47 @@ supp1b <- ggplot(sig_cpg_data, aes(x = meth_diff)) +
   theme_pub +
   labs(x = "Methylation difference (%)", y = "Number of DMCs")
 
+# --- ED Fig. 8i: full and clean versions, same style as ED Fig. 8j ---
+# Bin edges are set explicitly so the bars do not depend on the ggplot2 version.
+fig8i_mean <- mean(sig_cpg_data$meth_diff, na.rm = TRUE)
+fig8i_bw   <- diff(range(sig_cpg_data$meth_diff, na.rm = TRUE)) / 19   # 20 bins
+cat(sprintf("ED Fig. 8i: n = %d DMCs, mean = %.2f%%\n", nrow(sig_cpg_data), fig8i_mean))
+
+fig8i_full <- ggplot(sig_cpg_data, aes(x = meth_diff)) +
+  geom_histogram(binwidth = fig8i_bw, boundary = fig8i_bw / 2,
+                 fill = "grey", color = "black", linewidth = 0.2) +
+  geom_vline(xintercept = fig8i_mean, linetype = "dashed", color = "black", linewidth = 0.3) +
+  scale_x_continuous(breaks = c(40, 60, 80, 100)) +
+  scale_y_continuous(breaks = c(0, 5, 10, 15, 20), limits = c(0, 20), expand = c(0, 0)) +
+  labs(title = sprintf("Mean: %.2f%%", fig8i_mean),
+       x = "Methylation difference (%)", y = "DMC count") +
+  theme_classic(base_size = 7, base_family = "Helvetica") +
+  theme(plot.title        = element_text(size = 7, face = "plain", hjust = 0.5),
+        axis.title        = element_text(size = 7, color = "black"),
+        axis.text         = element_text(size = 7, color = "black"),
+        axis.line         = element_line(color = "black", linewidth = 0.25),
+        axis.ticks        = element_line(color = "black", linewidth = 0.25),
+        panel.background  = element_blank(),
+        plot.background   = element_blank())
+
+fig8i_clean <- fig8i_full +
+  labs(title = NULL, x = NULL, y = NULL) +
+  theme(axis.text = element_blank())
+
+print(fig8i_full)
+ggsave(file.path(OUT_TOX, "EDFig8i_full.pdf"), fig8i_full,
+       width = 45, height = 30, units = "mm", bg = "transparent")
+ggsave(file.path(OUT_TOX, "EDFig8i_clean.pdf"), fig8i_clean,
+       width = 45, height = 30, units = "mm", bg = "transparent")
+cat("Saved: EDFig8i_full.pdf, EDFig8i_clean.pdf\n")
+
+# Source data in mm39 coordinates, as in Supplementary Table 17
+fig8i_source <- sig_dmc_df %>%
+  mutate(start = start + tox_shift,
+         end   = end   + tox_shift)
+write.csv(fig8i_source, file.path(OUT_TOX, "EDFig8i_source_data.csv"), row.names = FALSE)
+cat("Saved: EDFig8i_source_data.csv\n")
+
 # --- Supp Fig 1C: WT vs KO scatter ---
 supp1c <- ggplot(all_cpg_df, aes(x = WT_mean, y = KO_mean)) +
   geom_point(data = all_cpg_df %>% filter(!significant),
@@ -837,10 +928,21 @@ supp1c <- ggplot(all_cpg_df, aes(x = WT_mean, y = KO_mean)) +
   theme_pub +
   labs(x = "WT methylation (%)", y = "Tet2KO methylation (%)")
 
+ggsave(file.path(OUT_TOX, "EDFig8h.pdf"), supp1c, width = 8, height = 4, bg = "transparent")
+cat("Saved: EDFig8h.pdf\n")
+
 # --- Supp Fig 2: DMR characteristics ---
-dmr_data_df <- getData(sig_dmr_tox) %>%
-  as.data.frame() %>%
+# ED Fig. 8j: uses the unique annotated Tox DMRs (Supplementary Table 18,
+# one row per peak), not every significant window in sig_dmr_tox.
+dmr_data_df <- unique_dmrs_tox %>%
   mutate(width = end - start)
+
+cat(sprintf("ED Fig. 8j: n = %d unique DMRs, mean = %.2f%%, max = %.1f%% (all significant windows: %d)\n",
+            nrow(dmr_data_df), mean(dmr_data_df$meth.diff), max(dmr_data_df$meth.diff),
+            nrow(getData(sig_dmr_tox))))
+if (nrow(dmr_data_df) != 56)
+  warning("Expected 56 unique Tox DMRs (Supplementary Table 18) but found ", nrow(dmr_data_df),
+          ". Check that this file is the current one: ", CSV_TOX_FINAL)
 
 supp2a <- ggplot(dmr_data_df, aes(x = meth.diff)) +
   geom_histogram(fill = "grey60", color = "black", bins = 15, alpha = 0.85) +
@@ -860,6 +962,57 @@ supp2b <- ggplot(dmr_data_df, aes(x = width, y = meth.diff)) +
   stat_cor(method = "pearson", label.x.npc = 0.05, label.y.npc = 0.95, size = 3.5) +
   theme_pub +
   labs(x = "DMR width (bp)", y = "Methylation difference (%)")
+
+# --- ED Fig. 8j: clean version without any text ---
+# Ticks: x = 20, 40, 60; y = 0, 4, 8. Dashed line = mean.
+fig8j_clean <- ggplot(dmr_data_df, aes(x = meth.diff)) +
+  geom_histogram(bins = 15, fill = "grey", color = "black", linewidth = 0.5) +
+  geom_vline(xintercept = mean(dmr_data_df$meth.diff),
+             linetype = "dashed", color = "black", linewidth = 1) +
+  scale_x_continuous(breaks = c(20, 40, 60)) +
+  scale_y_continuous(breaks = c(0, 4, 8), limits = c(0, 9), expand = c(0, 0)) +
+  labs(title = NULL, x = NULL, y = NULL) +
+  theme_classic() +
+  theme(axis.text         = element_blank(),
+        axis.line         = element_line(color = "black", linewidth = 0.5),
+        axis.ticks        = element_line(color = "black", linewidth = 0.5),
+        axis.ticks.length = unit(3, "mm"),
+        panel.background  = element_blank(),
+        plot.background   = element_blank())
+
+ggsave(file.path(OUT_TOX, "EDFig8j_clean.pdf"), fig8j_clean,
+       width = 5.5, height = 3.5, bg = "transparent")
+# --- ED Fig. 8j: full version with all text (7 pt Helvetica at 45 x 30 mm; do not rescale) ---
+fig8j_mean <- mean(dmr_data_df$meth.diff)
+fig8j_full <- ggplot(dmr_data_df, aes(x = meth.diff)) +
+  geom_histogram(bins = 15, fill = "grey", color = "black", linewidth = 0.2) +
+  geom_vline(xintercept = fig8j_mean, linetype = "dashed", color = "black", linewidth = 0.3) +
+  scale_x_continuous(breaks = c(20, 40, 60)) +
+  scale_y_continuous(breaks = c(0, 4, 8), limits = c(0, 9), expand = c(0, 0)) +
+  labs(title = sprintf("Mean: %.2f%%", fig8j_mean),
+       x = "Methylation difference (%)", y = "DMR count") +
+  theme_classic(base_size = 7, base_family = "Helvetica") +
+  theme(plot.title        = element_text(size = 7, face = "plain", hjust = 0.5),
+        axis.title        = element_text(size = 7, color = "black"),
+        axis.text         = element_text(size = 7, color = "black"),
+        axis.line         = element_line(color = "black", linewidth = 0.25),
+        axis.ticks        = element_line(color = "black", linewidth = 0.25),
+        panel.background  = element_blank(),
+        plot.background   = element_blank())
+
+print(fig8j_full)
+ggsave(file.path(OUT_TOX, "EDFig8j_full.pdf"), fig8j_full,
+       width = 45, height = 30, units = "mm", bg = "transparent")
+cat("Saved: EDFig8j_full.pdf\n")
+
+# Source data in mm39 coordinates, as in Supplementary Table 18
+fig8j_source <- dmr_data_df %>%
+  mutate(start          = start          + tox_shift,
+         end            = end            + tox_shift,
+         start_position = start_position + tox_shift,
+         end_position   = end_position   + tox_shift)
+write.csv(fig8j_source, file.path(OUT_TOX, "EDFig8j_source_data.csv"), row.names = FALSE)
+cat("Saved: EDFig8j_clean.pdf, EDFig8j_source_data.csv\n")
 
 # --- Supp Fig 3: Regulatory feature analysis ---
 feat_order <- c("enhancer","ctcf","intron","exon","promoter","TSS")
@@ -927,3 +1080,7 @@ cat("  Fig2_Tox_DMR_landscape.pdf/.png\n")
 cat("  Fig3_Tox_methylation_heatmap.pdf\n")
 cat("  Fig4_Tox_CpG_tracks.pdf/.png\n")
 cat("  Supp_Fig1-3.pdf/.png\n")
+cat("  EDFig8h.pdf, EDFig8i_full.pdf, EDFig8i_clean.pdf\n")
+cat("  EDFig8j_full.pdf\n")
+cat("  EDFig8j_clean.pdf\n")
+cat("  EDFig8i_source_data.csv, EDFig8j_source_data.csv (mm39)\n")

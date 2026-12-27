@@ -201,7 +201,7 @@ Single-cell RNA-seq analysis of tumor-infiltrating leukocytes (Vav1-Cre*Tet2*KO 
 | 7 | AUCell gene signature scoring | — |
 | 8 | Exhaustion module score (AddModuleScore) | — |
 | 9 | Monocle3 pseudotime trajectory | — |
-| 10 | TCR repertoire analysis (scRepertoire) + clonal figures | — |
+| 10 | TCR repertoire (scRepertoire), clone-size UMAP | Fig. 3e |
 
 **R packages required:**
 `Seurat`, `SeuratObject`, `dplyr`, `ggplot2`, `patchwork`, `cowplot`, `RColorBrewer`, `ComplexHeatmap`, `circlize`, `openxlsx`, `scRepertoire`, `ggalluvial`, `ggbeeswarm`, `ggpubr`, `viridis`, `tidyr`, `tibble`, `EnhancedVolcano`, `monocle3`, `SingleCellExperiment`, `AUCell`, `babelgene`, `data.table`, `rstatix`
@@ -252,7 +252,29 @@ Plot axes and exported source data are in mm39 coordinates.
 
 ---
 
-### 4. `measure_tissue_area.py`
+### 4. `TCR_complete_pipeline.R`
+
+Clonal analysis of CD8⁺ TILs (Extended Data Fig. 7d–j) with the Source Data tables.
+A clone is defined by its paired TRA + TRB CDR3 amino acid sequence (`CTaa`), and clone
+size is counted over all samples together. Panel 7j uses strict clonotypes (`CTstrict`)
+from a separate `combineTCR` call with `filterMulti = FALSE`; the other panels use `filterMulti = TRUE`.
+
+| Part | Description | Figure |
+|------|-------------|--------|
+| A1–A2 | Load the CD8 T cell object and TCR contigs, define clones | — |
+| A | UMAPs of the top 50 clones and of clone size | Ext. Data Fig. 7d,e |
+| A | Diversity metrics (Shannon, inverse Simpson, Gini) and Lorenz curves | Ext. Data Fig. 7f,g |
+| A | Clone size distribution, alluvial plot of expanded clones | Ext. Data Fig. 7h,i |
+| A | TCR overlap between clusters (Morisita index, shared clonotypes) | Ext. Data Fig. 7j |
+| A | Comparison of the results with the published numbers (`comparison_with_published_numbers.txt`) | — |
+| B | Additional analyses | — |
+
+**R packages required:**
+`Seurat`, `scRepertoire`, `ggplot2`, `dplyr`, `tidyr`, `patchwork`, `ggalluvial`, `RColorBrewer`
+
+---
+
+### 5. `measure_tissue_area.py`
 
 Automated measurement of total liver section area on stitched whole-section H&E
 images exported from a Keyence BZ-X microscope. This area is the denominator
@@ -313,14 +335,15 @@ Tested with Python 3.9.12 — `numpy` 2.0.2, `pillow` 11.3.0, `scikit-image` 0.2
 
 ## How to use
 
-1. Open each script and edit the **`GLOBAL PATHS`** section at the top — this is
+1. Open each script and edit the **`GLOBAL PATHS`** section (**`Paths`** in `TCR_complete_pipeline.R`) at the top — this is
    the only section that needs to be changed when running on a different machine.
    This applies to the R scripts only; `measure_tissue_area.py` takes the folder
    as a command-line argument.
 2. Run scripts in this order:
    - `WGBS_complete_pipeline.R` → generates the annotation object (`.rds`) required by `Tox_WGBS_complete_pipeline.R`
    - `Tox_WGBS_complete_pipeline.R`
-   - `scRNAseq_complete_pipeline.R` (independent)
+   - `scRNAseq_complete_pipeline.R` (independent) → generates the CD8 T cell object and AUCell scores required by `TCR_complete_pipeline.R`
+   - `TCR_complete_pipeline.R`; its input object must have the final T1–T9 cluster names in `named_cluster`
    - `measure_tissue_area.py` (independent; run from the command line)
 3. Intermediate objects are saved as `.rds` checkpoints — subsequent runs will
    reload from disk automatically.

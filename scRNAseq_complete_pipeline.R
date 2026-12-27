@@ -17,7 +17,8 @@
 #   PART 7:   AUCell gene signature scoring
 #   PART 8:   Exhaustion module score (AddModuleScore)
 #   PART 9:   Monocle3 trajectory
-#   PART 10:  TCR repertoire (scRepertoire) + supplementary clonal figures
+#   PART 10:  TCR repertoire (scRepertoire): clone-size UMAP (Fig. 3e)
+#             ↳ Extended Data Fig. 7d-j: see TCR_complete_pipeline.R
 # ==============================================================================
 
 # ==============================================================================
@@ -39,8 +40,7 @@ TCR_KO_04 <- "/Users/sakatama/Dropbox/manuscrip-pesonal/scRNA/scRNAseq/cell_rang
 TCR_KO_05 <- "/Users/sakatama/Dropbox/manuscrip-pesonal/scRNA/scRNAseq/cell_rangers/TCR/KO_05_TCR/outs/filtered_contig_annotations.csv"
 
 for (d in c(OUT_MAIN, OUT_CD8, OUT_CD8_EQ, OUT_TRAJ, OUT_AUCELL,
-            OUT_SUPP, file.path(OUT_SUPP, "T_cell_defined_cluster"),
-            file.path(BASE, "Dropbox/manuscrip-pesonal/sup.figs.TCR.clones"))) {
+            OUT_SUPP, file.path(OUT_SUPP, "T_cell_defined_cluster"))) {
   dir.create(d, recursive = TRUE, showWarnings = FALSE)
 }
 
@@ -1173,7 +1173,7 @@ plot_cells(cds, color_cells_by = "pseudotime",
   theme_void()
 
 # ==============================================================================
-# PART 10: TCR REPERTOIRE (scRepertoire) + SUPPLEMENTARY CLONAL FIGURES
+# PART 10: TCR REPERTOIRE (scRepertoire)
 # ==============================================================================
 
 cat("\n======  PART 10: TCR REPERTOIRE  ======\n")
@@ -1239,248 +1239,7 @@ chordDiagram(circles, self.link = 1, grid.col = grid_cols,
              annotationTrack = c("grid","name"),
              annotationTrackHeight = mm_h(c(2.1, 1.1)))
 
-# -----------------------------------------------------------------------
-# SUPPLEMENTARY CLONAL FIGURES
-# (diversity metrics, Lorenz curves, clone-size distribution,
-#  hyperexpanded UMAP, alluvial, gene score vs clone size, overlap)
-# -----------------------------------------------------------------------
-
-metadata <- scRep_example@meta.data
-
-# Standardize clone-size factor
-clone_levels_orig <- c("Hyperexpanded (100 < X <= 500)",
-                       "Large (20 < X <= 100)",
-                       "Medium (5 < X <= 20)",
-                       "Small (1 < X <= 5)",
-                       "Single (0 < X <= 1)")
-clone_labels_clean <- c("Hyperexpanded (>100)","Large (21-100)",
-                        "Medium (6-20)","Small (2-5)","Single (1)")
-metadata$Clone_Size_Clean <- factor(metadata$cloneSize,
-                                    levels = clone_levels_orig,
-                                    labels = clone_labels_clean)
-clone_colors <- c("Single (1)"          = "#4B0055",
-                  "Small (2-5)"         = "#009B95",
-                  "Medium (6-20)"       = "#96D84B",
-                  "Large (21-100)"      = "#DF9F0E",
-                  "Hyperexpanded (>100)"= "#DF7B7B")
-condition_labels <- c("WT" = "Tet2fl/fl", "KO" = "Tet2KO")
-
-# --- Diversity metrics (Shannon, Inverse Simpson, Gini) ---
-calculate_diversity_metrics <- function(meta_df) {
-  results <- list()
-  for (cond in c("WT","KO")) {
-    for (cluster in unique(meta_df$named_cluster)) {
-      sub <- meta_df %>%
-        filter(Condition == cond, named_cluster == cluster, !is.na(CTaa))
-      if (nrow(sub) < 5) next
-      freq <- table(sub$CTaa)
-      p    <- freq / sum(freq)
-      n    <- length(p)
-      sorted_f <- sort(as.numeric(freq))
-      results[[paste(cond, cluster)]] <- data.frame(
-        Condition     = cond,
-        Cluster       = as.character(cluster),
-        Total_Cells   = nrow(sub),
-        Shannon_Index = -sum(p * log(p)),
-        Inv_Simpson   = 1 / sum(p^2),
-        Gini          = (2 * sum((seq_len(n)) * sorted_f)) /
-                        (n * sum(sorted_f)) - (n + 1) / n,
-        stringsAsFactors = FALSE
-      )
-    }
-  }
-  do.call(rbind, results)
-}
-
-diversity_data <- calculate_diversity_metrics(metadata)
-diversity_data$Condition <- factor(diversity_data$Condition, levels = c("WT","KO"))
-
-theme_supp <- theme_classic() +
-  theme(axis.text.x  = element_text(angle = 45, hjust = 1, face = "bold", size = 9),
-        legend.position = "top", legend.title = element_blank(),
-        axis.text.y = element_text(color = "white"),
-        axis.ticks = element_line(color = "black"),
-        axis.ticks.length = unit(3,"mm"),
-        axis.line = element_line(color = "black"),
-        axis.title = element_blank(), plot.title = element_blank())
-
-p_shannon <- ggplot(diversity_data, aes(x = Cluster, y = Shannon_Index, fill = Condition)) +
-  geom_bar(stat="identity", position="dodge", color="black", linewidth=0.3) +
-  scale_fill_manual(values = condition_colors, labels = condition_labels) +
-  geom_text(aes(label = Total_Cells), position = position_dodge(0.9),
-            vjust = -0.5, size = 2.5) +
-  scale_y_continuous(limits = c(0,6), expand = c(0,0)) + theme_supp
-
-p_inv_simpson <- ggplot(diversity_data, aes(x = Cluster, y = Inv_Simpson, fill = Condition)) +
-  geom_bar(stat="identity", position="dodge", color="black", linewidth=0.3) +
-  scale_fill_manual(values = condition_colors, labels = condition_labels) +
-  scale_y_continuous(limits = c(0,250), expand = c(0,0)) + theme_supp
-
-p_gini <- ggplot(diversity_data, aes(x = Cluster, y = Gini, fill = Condition)) +
-  geom_bar(stat="identity", position="dodge", color="black", linewidth=0.3) +
-  scale_fill_manual(values = condition_colors, labels = condition_labels) +
-  scale_y_continuous(limits = c(0,0.6), expand = c(0,0)) + theme_supp
-
-# --- Lorenz curves ---
-lorenz_data <- do.call(rbind, lapply(
-  setNames(paste0("T", 1:9), paste0("T", 1:9)),
-  function(cl) {
-    do.call(rbind, lapply(c("WT","KO"), function(cond) {
-      sub <- metadata %>%
-        filter(Condition == cond, named_cluster == cl, !is.na(CTaa))
-      if (nrow(sub) < 5) return(NULL)
-      freq  <- sort(as.numeric(table(sub$CTaa)))
-      cs    <- cumsum(freq) / sum(freq)
-      data.frame(Condition = cond, Cluster = cl,
-                 Prop_Clones = seq_along(freq) / length(freq),
-                 Cumsum_Cells = cs)
-    }))
-  }
-))
-
-p_lorenz <- ggplot(lorenz_data,
-                   aes(x = Prop_Clones, y = Cumsum_Cells, color = Condition)) +
-  geom_line(linewidth = 1) +
-  geom_abline(linetype = "dashed", color = "grey50") +
-  facet_wrap(~Cluster, nrow = 1) +
-  scale_color_manual(values = condition_colors, labels = condition_labels) +
-  scale_y_continuous(limits = c(0,1), expand = c(0,0)) +
-  theme_supp +
-  theme(strip.text = element_text(face = "bold"),
-        axis.text.x = element_text(color = "white"))
-
-# Combined diversity panel
-( p_shannon | p_inv_simpson | p_gini ) / p_lorenz +
-  plot_annotation(title = "Clonal Diversity Metrics")
-
-write.csv(diversity_data,
-          file.path(OUT_CD8_EQ, "Table_Diversity_Metrics.csv"), row.names = FALSE)
-
-# --- Clone-size distribution stacked bar (WT and KO facets) ---
-clone_dist <- metadata %>%
-  filter(!is.na(Clone_Size_Clean)) %>%
-  count(Condition, named_cluster, Clone_Size_Clean) %>%
-  group_by(Condition, named_cluster) %>%
-  mutate(pct = n / sum(n) * 100) %>% ungroup()
-
-ggplot(clone_dist, aes(x = named_cluster, y = pct, fill = Clone_Size_Clean)) +
-  geom_bar(stat = "identity", color = "black", linewidth = 0.2) +
-  facet_wrap(~Condition, nrow = 2,
-             labeller = labeller(Condition = condition_labels)) +
-  scale_fill_manual(values = clone_colors) +
-  scale_y_continuous(limits = c(0,110), expand = c(0,0)) +
-  theme_supp
-
-# --- Alluvial plot (Medium + Large + Hyperexpanded clones) ---
-expanded_clones <- metadata %>%
-  filter(!is.na(CTaa)) %>%
-  count(CTaa, name = "Clone_Size") %>%
-  filter(Clone_Size > 5) %>%
-  mutate(Size_Category = case_when(
-    Clone_Size <= 20  ~ "Medium (6-20)",
-    Clone_Size <= 100 ~ "Large (21-100)",
-    TRUE              ~ "Hyperexpanded (>100)"
-  ))
-
-alluvial_df <- metadata %>%
-  filter(CTaa %in% expanded_clones$CTaa) %>%
-  left_join(expanded_clones %>% select(CTaa, Size_Category), by = "CTaa") %>%
-  group_by(Condition, named_cluster, Size_Category) %>%
-  summarise(n = n(), .groups = "drop") %>%
-  mutate(Condition_Label = condition_labels[Condition])
-
-cond_cols_alluvial <- c("WT" = "#4C7D94", "KO" = "#D5737E")
-
-ggplot(alluvial_df,
-       aes(axis1 = Condition_Label, axis2 = named_cluster,
-           axis3 = Size_Category, y = n)) +
-  geom_alluvium(aes(fill = Condition), width = 1/10, alpha = 0.7) +
-  geom_stratum(width = 1/10, fill = "white", color = "black", linewidth = 0.5) +
-  scale_fill_manual(values = cond_cols_alluvial) +
-  theme_minimal() +
-  theme(legend.position = "right", legend.title = element_blank(),
-        legend.text = element_blank(), axis.text = element_blank(),
-        axis.title = element_blank(), panel.grid = element_blank())
-
-write.csv(alluvial_df,
-          file.path(getOption("dropbox",
-                              "/Users/sakatama/Dropbox/manuscrip-pesonal"),
-                    "sup.figs.TCR.clones/alluvial_summary.csv"),
-          row.names = FALSE)
-
-# --- Effector vs Exhausted score × Clone size ---
-metadata$Effector_vs_Exhausted <- CD8_T_cells_equal@meta.data[
-  rownames(metadata), "Effector_vs_Exhausted"]
-metadata$Exhaustion_score1     <- CD8_T_cells_equal@meta.data[
-  rownames(metadata), "Exhaustion_score1"]
-
-score_df <- metadata %>%
-  filter(!is.na(Clone_Size_Clean)) %>%
-  pivot_longer(cols = c(Effector_vs_Exhausted, Exhaustion_score1),
-               names_to = "Score_Type", values_to = "Score") %>%
-  mutate(Score_Type = gsub("1|_", " ", Score_Type))
-
-ggplot(score_df, aes(x = Clone_Size_Clean, y = Score, fill = Condition)) +
-  geom_violin(alpha = 0.6, scale = "width",
-              position = position_dodge(width = 0.8)) +
-  geom_boxplot(width = 0.2, outlier.shape = NA, alpha = 0.8,
-               position = position_dodge(width = 0.8)) +
-  facet_wrap(~Score_Type, scales = "free_y", nrow = 2) +
-  scale_fill_manual(values = condition_colors, labels = condition_labels) +
-  scale_y_continuous(expand = c(0.05,0)) +
-  theme_supp +
-  theme(axis.text.x = element_text(angle = 45, hjust = 1),
-        strip.text = element_text(face = "bold"))
-
-# --- Clonotype overlap heatmap (Morisita; WT and KO separately) ---
-WT_data <- subset(scRep_example, Condition == "WT")
-KO_data <- subset(scRep_example, Condition == "KO")
-
-for (nm in c("WT","KO")) {
-  d <- if (nm == "WT") WT_data else KO_data
-  ov <- as.matrix(clonalOverlap(d, cloneCall = "genes",
-                                 group.by = "named_cluster",
-                                 method = "morisita",
-                                 exportTable = TRUE))
-  cnt <- getCirclize(d, group.by = "named_cluster",
-                     cloneCall = "genes", proportion = FALSE,
-                     include.self = TRUE)
-  # Build combined upper/lower triangle matrix
-  full_m <- matrix(NA, nrow = nrow(ov), ncol = ncol(ov),
-                   dimnames = dimnames(ov))
-  full_m[upper.tri(full_m)] <- ov[upper.tri(ov)]
-  # Fill lower triangle from count data
-  for (i in seq_len(nrow(cnt))) {
-    ri <- which(rownames(full_m) == cnt$from[i])
-    ci <- which(colnames(full_m) == cnt$to[i])
-    if (ri > ci) full_m[ri, ci] <- cnt$value[i]
-    else         full_m[ci, ri] <- cnt$value[i]
-  }
-  long_m <- full_m %>%
-    as.data.frame() %>% rownames_to_column("Row") %>%
-    pivot_longer(-Row, names_to = "Column", values_to = "Value") %>%
-    mutate(Category = ifelse(is.na(Value), "NA",
-                             ifelse(as.character(Row) < Column,
-                                    "Frequency", "Count")),
-           Row = factor(Row, levels = paste0("T", 1:9)))
-
-  p <- ggplot(long_m,
-       aes(x = Column, y = Row,
-           fill = ifelse(Category=="Frequency" & !is.na(Value) & Value<1,
-                         Value, NA))) +
-    geom_tile(color = "black") +
-    scale_fill_gradientn(colors = c("#A3C8D2","#FFFFFF","#D65F39"),
-                         na.value = "grey90") +
-    geom_text(aes(label = ifelse(is.na(Value),"NA",round(Value,3))),
-              color = "black", size = 4) +
-    theme_minimal() +
-    theme(axis.text.x = element_text(angle = 45, hjust = 1),
-          legend.title = element_blank(), axis.ticks = element_blank(),
-          panel.grid = element_blank()) +
-    scale_y_discrete(limits = rev(levels(long_m$Row))) +
-    labs(title = paste(nm, "— TCR Overlap (upper: Morisita; lower: Counts)"))
-  print(p)
-}
+# Extended Data Fig. 7d-j (clonal diversity, clone sizes, overlap): see TCR_complete_pipeline.R
 
 cat("\n", strrep("=", 70), "\n")
 cat("scRNA-seq PIPELINE COMPLETE\n")

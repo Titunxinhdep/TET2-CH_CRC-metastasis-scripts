@@ -17,8 +17,8 @@
 #   PART 7:   AUCell gene signature scoring
 #   PART 8:   Exhaustion module score (AddModuleScore)
 #   PART 9:   Monocle3 trajectory
-#   PART 10:  TCR repertoire (scRepertoire): clone-size UMAP (Fig. 3e)
-#             ↳ Extended Data Fig. 7d-j: see TCR_complete_pipeline.R
+#   PART 10:  TCR repertoire (scRepertoire): clonal overlay, chord diagram
+#             ↳ Fig. 3e and Extended Data Fig. 7d-j: see TCR_complete_pipeline.R
 # ==============================================================================
 
 # ==============================================================================
@@ -1211,16 +1211,6 @@ scRep_example$Custom_Cluster <- scRep_example$named_cluster
 clonalHomeostasis(combined_tcr, cloneCall = "genes", group.by = "ID") +
   theme(axis.text.x = element_text(angle = 45, hjust = 1))
 
-# Clone-size UMAP (all + split by Condition)
-colorblind_vector <- c("#4B0055","#009B95","#96D84B","#DF9F0E","#DF7B7B")
-DimPlot(scRep_example, group.by = "cloneSize",
-        cols = rev(colorblind_vector), pt.size = 1.2) +
-  theme_void() + theme(legend.key.size = unit(0.5,"cm"))
-
-DimPlot(scRep_example, group.by = "cloneSize", split.by = "Condition",
-        cols = rev(colorblind_vector), pt.size = 1.2) +
-  theme_void() + theme(legend.position = "none")
-
 # Clonal overlay
 clonalOverlay(scRep_example, reduction = "umap", bins = 10,
               facet = "Condition") +
@@ -1239,7 +1229,7 @@ chordDiagram(circles, self.link = 1, grid.col = grid_cols,
              annotationTrack = c("grid","name"),
              annotationTrackHeight = mm_h(c(2.1, 1.1)))
 
-# Extended Data Fig. 7d-j (clonal diversity, clone sizes, overlap): see TCR_complete_pipeline.R
+# Fig. 3e and Extended Data Fig. 7d-j (clone sizes, clonal diversity, overlap): see TCR_complete_pipeline.R
 
 cat("\n", strrep("=", 70), "\n")
 cat("scRNA-seq PIPELINE COMPLETE\n")

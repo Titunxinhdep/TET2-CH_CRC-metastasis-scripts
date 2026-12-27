@@ -256,7 +256,8 @@ Plot axes and exported source data are in mm39 coordinates.
 
 Clonal analysis of CD8⁺ TILs (Extended Data Fig. 7d–j) with the Source Data tables.
 A clone is defined by its paired TRA + TRB CDR3 amino acid sequence (`CTaa`), and clone
-size is counted over all samples together. Panel 7j uses strict clonotypes (`CTstrict`).
+size is counted over all samples together. Panel 7j uses strict clonotypes (`CTstrict`)
+from a separate `combineTCR` call with `filterMulti = FALSE`; the other panels use `filterMulti = TRUE`.
 
 | Part | Description | Figure |
 |------|-------------|--------|

@@ -7,7 +7,8 @@
 #   clone size = number of cells of that clone, POOLED over the whole object
 #                (not counted per sample)
 #   category   = Single 1 | Small 2-5 | Medium 6-20 | Large 21-100 | Hyperexpanded >100
-# Only exception: 7j uses CTstrict (genes + CDR3 nucleotides), as published.
+# Only exception: 7j uses CTstrict (genes + CDR3 nucleotides) and combineTCR with
+#              filterMulti = FALSE, as published.
 #
 # PART A: panels 7d-7j, Source Data tables, comparison with the published numbers.
 # PART B: additional analyses that are not shown in Extended Data Fig. 7.
@@ -451,8 +452,19 @@ overlap_7j <- function(meta, cond, clone_col) {
   }
   out
 }
-overlap_strict <- lapply(c(WT = "WT", KO = "KO"), overlap_7j, meta = metadata, clone_col = "CTstrict")
-overlap_aa     <- lapply(c(WT = "WT", KO = "KO"), overlap_7j, meta = metadata, clone_col = "CTaa")
+# The published 7j was made with filterMulti = FALSE: cells with more than one TRA
+# or TRB chain keep all of them. 7j therefore has its own combineTCR call (the
+# other panels use filterMulti = TRUE).
+combined_7j <- do.call(rbind, combineTCR(contig_list, samples = names(contig_list),
+                                         removeNA = FALSE, removeMulti = FALSE,
+                                         filterMulti = FALSE))
+row_7j      <- match(rownames(metadata), combined_7j$barcode)
+metadata_7j <- metadata
+metadata_7j$CTstrict <- combined_7j$CTstrict[row_7j]
+metadata_7j$CTaa     <- combined_7j$CTaa[row_7j]
+
+overlap_strict <- lapply(c(WT = "WT", KO = "KO"), overlap_7j, meta = metadata_7j, clone_col = "CTstrict")
+overlap_aa     <- lapply(c(WT = "WT", KO = "KO"), overlap_7j, meta = metadata_7j, clone_col = "CTaa")
 
 count_diff <- function(a, b) sum(abs(a - b) > 0.00051, na.rm = TRUE)
 report_check("7j (Morisita index and shared clonotypes, CTstrict)",
@@ -495,7 +507,8 @@ save_csv(overlap_data, "EDFig7j_overlap")
 # Comparison with the published numbers
 # ============================================================================
 cat("\n=== COMPARISON WITH THE PUBLISHED NUMBERS ===\n", paste0(check_log, "\n"), sep = "")
-writeLines(c(paste("combineTCR:", tcr_setting), check_log),
+writeLines(c(paste("combineTCR (7d-7i):", tcr_setting),
+             "combineTCR (7j): removeNA = FALSE, filterMulti = FALSE", check_log),
            file.path(out_dir, "comparison_with_published_numbers.txt"))
 if (any(grepl("^MISMATCH", check_log))) {
   warning("Some panels do not match the paper. See the MISMATCH lines above.")

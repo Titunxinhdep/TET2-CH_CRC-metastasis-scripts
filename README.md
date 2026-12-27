@@ -201,7 +201,7 @@ Single-cell RNA-seq analysis of tumor-infiltrating leukocytes (Vav1-Cre*Tet2*KO 
 | 7 | AUCell gene signature scoring | — |
 | 8 | Exhaustion module score (AddModuleScore) | — |
 | 9 | Monocle3 pseudotime trajectory | — |
-| 10 | TCR repertoire (scRepertoire), clone-size UMAP | Fig. 3e |
+| 10 | TCR repertoire (scRepertoire): clonal overlay, chord diagram | — |
 
 **R packages required:**
 `Seurat`, `SeuratObject`, `dplyr`, `ggplot2`, `patchwork`, `cowplot`, `RColorBrewer`, `ComplexHeatmap`, `circlize`, `openxlsx`, `scRepertoire`, `ggalluvial`, `ggbeeswarm`, `ggpubr`, `viridis`, `tidyr`, `tibble`, `EnhancedVolcano`, `monocle3`, `SingleCellExperiment`, `AUCell`, `babelgene`, `data.table`, `rstatix`
@@ -254,9 +254,9 @@ Plot axes and exported source data are in mm39 coordinates.
 
 ### 4. `TCR_complete_pipeline.R`
 
-Clonal analysis of CD8⁺ TILs (Extended Data Fig. 7d–j) with the Source Data tables.
+Clonal analysis of CD8⁺ TILs (Fig. 3e and Extended Data Fig. 7d–j) with the Source Data tables.
 A clone is defined by its paired TRA + TRB CDR3 amino acid sequence (`CTaa`), and clone
-size is counted over all samples together. Panel 7j uses strict clonotypes (`CTstrict`)
+size is counted over all samples together. Panel 7j and Fig. 3e use strict clonotypes (`CTstrict`)
 from a separate `combineTCR` call with `filterMulti = FALSE`; the other panels use `filterMulti = TRUE`.
 
 | Part | Description | Figure |
@@ -266,6 +266,7 @@ from a separate `combineTCR` call with `filterMulti = FALSE`; the other panels u
 | A | Diversity metrics (Shannon, inverse Simpson, Gini) and Lorenz curves | Ext. Data Fig. 7f,g |
 | A | Clone size distribution, alluvial plot of expanded clones | Ext. Data Fig. 7h,i |
 | A | TCR overlap between clusters (Morisita index, shared clonotypes) | Ext. Data Fig. 7j |
+| A | UMAP of clone size, strict clonotypes | Fig. 3e |
 | A | Comparison of the results with the published numbers (`comparison_with_published_numbers.txt`) | — |
 | B | Additional analyses | — |
 

@@ -1,16 +1,16 @@
 # ==============================================================================
 # TCR COMPLETE ANALYSIS PIPELINE
-# Clonal analysis of CD8+ TILs, Extended Data Fig. 7d-j and Source Data
+# Clonal analysis of CD8+ TILs: Extended Data Fig. 7d-j, Fig. 3e and Source Data
 # ==============================================================================
 # One clone definition is used in the whole script:
 #   clone      = cells with the same CTaa (CDR3 amino acids of TRA + TRB)
 #   clone size = number of cells of that clone, POOLED over the whole object
 #                (not counted per sample)
 #   category   = Single 1 | Small 2-5 | Medium 6-20 | Large 21-100 | Hyperexpanded >100
-# Only exception: 7j uses CTstrict (genes + CDR3 nucleotides) and combineTCR with
-#              filterMulti = FALSE, as published.
+# Exceptions: 7j and Fig. 3e use CTstrict (genes + CDR3 nucleotides) and combineTCR with
+#             filterMulti = FALSE.
 #
-# PART A: panels 7d-7j, Source Data tables, comparison with the published numbers.
+# PART A: panels 7d-7j and Fig. 3e, Source Data tables, comparison with the published numbers.
 # PART B: additional analyses that are not shown in Extended Data Fig. 7.
 # Run from top to bottom. dplyr functions are written with dplyr:: because other
 # packages can mask count(), select(), summarise() ...
@@ -453,18 +453,18 @@ overlap_7j <- function(meta, cond, clone_col) {
   out
 }
 # The published 7j was made with filterMulti = FALSE: cells with more than one TRA
-# or TRB chain keep all of them. 7j therefore has its own combineTCR call (the
-# other panels use filterMulti = TRUE).
-combined_7j <- do.call(rbind, combineTCR(contig_list, samples = names(contig_list),
-                                         removeNA = FALSE, removeMulti = FALSE,
-                                         filterMulti = FALSE))
-row_7j      <- match(rownames(metadata), combined_7j$barcode)
-metadata_7j <- metadata
-metadata_7j$CTstrict <- combined_7j$CTstrict[row_7j]
-metadata_7j$CTaa     <- combined_7j$CTaa[row_7j]
+# or TRB chain keep all of them. 7j therefore has its own combineTCR call,
+# also used for Fig. 3e (the other panels use filterMulti = TRUE).
+combined_strict <- do.call(rbind, combineTCR(contig_list, samples = names(contig_list),
+                                             removeNA = FALSE, removeMulti = FALSE,
+                                             filterMulti = FALSE))
+row_strict <- match(rownames(metadata), combined_strict$barcode)
+metadata_strict <- metadata
+metadata_strict$CTstrict <- combined_strict$CTstrict[row_strict]
+metadata_strict$CTaa     <- combined_strict$CTaa[row_strict]
 
-overlap_strict <- lapply(c(WT = "WT", KO = "KO"), overlap_7j, meta = metadata_7j, clone_col = "CTstrict")
-overlap_aa     <- lapply(c(WT = "WT", KO = "KO"), overlap_7j, meta = metadata_7j, clone_col = "CTaa")
+overlap_strict <- lapply(c(WT = "WT", KO = "KO"), overlap_7j, meta = metadata_strict, clone_col = "CTstrict")
+overlap_aa     <- lapply(c(WT = "WT", KO = "KO"), overlap_7j, meta = metadata_strict, clone_col = "CTaa")
 
 count_diff <- function(a, b) sum(abs(a - b) > 0.00051, na.rm = TRUE)
 report_check("7j (Morisita index and shared clonotypes, CTstrict)",
@@ -504,11 +504,43 @@ save_fig(heatmap_7j("WT") | heatmap_7j("KO"), "EDFig7j_overlap", 14, 4.5)
 save_csv(overlap_data, "EDFig7j_overlap")
 
 # ============================================================================
+# Fig. 3e. UMAP: clone size with strict clonotypes, same clone definition and
+# combineTCR call as 7j (filterMulti = FALSE). No clone is found in two samples, so
+# counting per sample or pooled gives the same result. Grey = no TCR.
+# ============================================================================
+strict_id <- as.character(metadata_strict$CTstrict)
+strict_n  <- as.integer(table(strict_id)[strict_id])
+d3e <- data.frame(Cell       = rownames(metadata),
+                  Genotype   = unname(condition_labels[as.character(metadata$Condition)]),
+                  Cluster    = metadata$named_cluster,
+                  UMAP_1     = metadata$UMAP_1,
+                  UMAP_2     = metadata$UMAP_2,
+                  Clone_size = strict_n,
+                  Category   = factor(as.character(cut(strict_n, breaks = c(0, 1, 5, 20, 100, Inf),
+                                                       labels = rev(size_levels))),
+                                      levels = size_levels))
+plot_3e <- function(d) {
+  ggplot(d, aes(UMAP_1, UMAP_2, color = Category)) +
+    geom_point(size = 1.2) +
+    scale_color_manual(values = clone_colors, na.value = "grey50", name = NULL) +
+    coord_cartesian(xlim = range(d3e$UMAP_1), ylim = range(d3e$UMAP_2)) +
+    theme_void()
+}
+save_fig(plot_3e(d3e), "Fig3e_all", 6.5, 4.8)
+save_fig(plot_3e(d3e[d3e$Genotype == condition_labels[["WT"]], ]) + theme(legend.position = "none"),
+         "Fig3e_Tet2flfl", 5, 4.8)
+save_fig(plot_3e(d3e[d3e$Genotype == condition_labels[["KO"]], ]) + theme(legend.position = "none"),
+         "Fig3e_Tet2KO", 5, 4.8)
+cat("\nFig. 3e, cells per clone size category:\n")
+print(table(d3e$Category, d3e$Genotype, useNA = "ifany"))
+save_csv(d3e, "Fig3e_clone_size")
+
+# ============================================================================
 # Comparison with the published numbers
 # ============================================================================
 cat("\n=== COMPARISON WITH THE PUBLISHED NUMBERS ===\n", paste0(check_log, "\n"), sep = "")
 writeLines(c(paste("combineTCR (7d-7i):", tcr_setting),
-             "combineTCR (7j): removeNA = FALSE, filterMulti = FALSE", check_log),
+             "combineTCR (7j, Fig. 3e): removeNA = FALSE, filterMulti = FALSE", check_log),
            file.path(out_dir, "comparison_with_published_numbers.txt"))
 if (any(grepl("^MISMATCH", check_log))) {
   warning("Some panels do not match the paper. See the MISMATCH lines above.")
